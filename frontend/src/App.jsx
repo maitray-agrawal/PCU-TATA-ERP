@@ -41,13 +41,13 @@ export default function App() {
           
           <div className="flex items-center gap-3 cursor-pointer" onClick={() => navigateTo("/")}>
             <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-brand-600 to-sky-400 flex items-center justify-center font-bold text-white shadow-md text-lg">
-              Ω
+              PCU 
             </div>
             <div>
               <h1 className="text-lg font-bold tracking-tight text-slate-100 flex items-center gap-2">
-                Aether ERP
+                PCU-Tata
                 <span className="text-[10px] bg-brand-950/60 border border-brand-500/30 text-brand-400 font-bold px-2 py-0.5 rounded">
-                  Enterprise v3.0
+                  Student Management System
                 </span>
               </h1>
               <p className="text-[10px] text-slate-400">Student Lifecycle & Operational Ingestion Engine</p>
@@ -64,7 +64,7 @@ export default function App() {
                   : "hover:text-slate-100"
               }`}
             >
-              🏠 Portal Search
+              Portal Search
             </button>
             
             <button
@@ -75,7 +75,7 @@ export default function App() {
                   : "hover:text-slate-100"
               }`}
             >
-              📊 Attendance Console
+              Attendance Console
             </button>
 
             <button
@@ -86,7 +86,7 @@ export default function App() {
                   : "bg-slate-900 border-dark-border hover:bg-slate-800"
               }`}
             >
-              📦 Ingestion Gateway {showIngestion ? "▲" : "▼"}
+              Data Ingestion Gateway {showIngestion ? "▲" : "▼"}
             </button>
           </nav>
 
