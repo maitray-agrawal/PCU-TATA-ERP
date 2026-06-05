@@ -148,16 +148,16 @@ export default function AttendancePage() {
             <span className="w-3.5 h-3.5 bg-sky-500 rounded-full animate-pulse-slow"></span>
             Isolated Attendance Console
           </h2>
-          <p className="text-slate-400 text-xs mt-1">Unified OJT transaction log grid, shift segmentation, and print export compilers.</p>
+          <p className="text-slate-400 text-xs mt-1">Unified PNPC transaction log grid, shift segmentation, and print export compilers.</p>
         </div>
 
         {/* Sync file upload button */}
         <div className="flex items-center gap-3">
           <label className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold border border-dark-border cursor-pointer transition-all hover-scale flex items-center gap-2">
-            📤 Sync Daily OJT Spreadsheet
+            📤 Sync Daily PNPC Spreadsheet
             <input 
               type="file" 
-              accept=".xlsx,.xls,.csv" 
+              accept=".xlsx,.xls,.xlsb,.csv" 
               className="hidden" 
               onChange={(e) => handleFileUpload(e, false)} 
             />
@@ -287,43 +287,34 @@ export default function AttendancePage() {
                         <th className="p-3">TICKET NO</th>
                         <th className="p-3">STUDENT NAME</th>
                         <th className="p-3">DATE</th>
-                        <th className="p-3">ROSTERED SHIFT</th>
-                        <th className="p-3">IN PUNCH</th>
-                        <th className="p-3">OUT PUNCH</th>
-                        <th className="p-3">TOTAL HOURS</th>
-                        <th className="p-3">PUNCH TYPE</th>
-                        <th className="p-3">SHOP FLOOR</th>
+                        <th className="p-3">PSA / WORKPLACE</th>
+                        <th className="p-3">EMPLOYEE CATEGORY</th>
+                        <th className="p-3">EMPLOYEE GRADE</th>
+                        <th className="p-3">ESG GROUP</th>
+                        <th className="p-3">PSA TEXT</th>
                         <th className="p-3">STATUS</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-dark-border/40 text-slate-300">
                       {logs.map((log, idx) => {
-                        const hasError = log.status === "Present" && (!log.in_time || !log.out_time || log.in_time === "nan" || log.out_time === "nan");
                         return (
                           <tr key={idx} className="hover:bg-dark-panel/40 transition-all">
                             <td className="p-3 font-mono">{log.ticket_no}</td>
                             <td className="p-3 font-bold text-slate-200">{log.student_name}</td>
                             <td className="p-3 font-mono">{log.date}</td>
-                            <td className="p-3 text-slate-400 font-semibold">{log.shift || "Regular"}</td>
-                            <td className="p-3 font-mono">{log.in_time || "—"}</td>
-                            <td className="p-3 font-mono">{log.out_time || "—"}</td>
-                            <td className="p-3 font-semibold text-slate-400">{log.total_hours !== null && log.total_hours !== undefined ? `${log.total_hours} hrs` : "—"}</td>
+                            <td className="p-3 text-slate-400 font-semibold">{log.shop_floor || "—"}</td>
                             <td className="p-3 font-mono text-[10px] text-slate-400">{log.punch_type || "—"}</td>
-                            <td className="p-3 text-slate-400 truncate max-w-[120px]">{log.shop_floor || "Shop Floor A"}</td>
+                            <td className="p-3 text-slate-400">{log.remarks || "—"}</td>
+                            <td className="p-3 text-slate-400">{log.work_status || "—"}</td>
+                            <td className="p-3 text-slate-400">{log.cost_centre_text || "—"}</td>
                             <td className="p-3">
-                              {hasError ? (
-                                <span className="bg-rose-950/40 border border-rose-500/30 text-rose-300 font-bold text-[9px] px-2 py-0.5 rounded">
-                                  ⚠️ Punch Error
-                                </span>
-                              ) : (
-                                <span className={`px-2 py-0.5 rounded-md font-bold text-[9px] border ${
-                                  log.status === "Present" 
-                                    ? "bg-emerald-950/40 text-emerald-400 border-emerald-500/20" 
-                                    : "bg-rose-950/40 text-rose-400 border-rose-500/20"
-                                }`}>
-                                  {log.status}
-                                </span>
-                              )}
+                              <span className={`px-2 py-0.5 rounded-md font-bold text-[9px] border ${
+                                log.status === "Present" 
+                                  ? "bg-emerald-950/40 text-emerald-400 border-emerald-500/20" 
+                                  : "bg-rose-950/40 text-rose-400 border-rose-500/20"
+                              }`}>
+                                {log.status}
+                              </span>
                             </td>
                           </tr>
                         );

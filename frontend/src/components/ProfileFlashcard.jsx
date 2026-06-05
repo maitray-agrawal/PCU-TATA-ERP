@@ -430,12 +430,18 @@ export default function ProfileFlashcard({ student, onNavigateToAttendance }) {
           const rangePresentDays = filteredLedger.filter(l => l.status === "Present").length;
           const rangeRatio = rangeTotalDays > 0 ? ((rangePresentDays / rangeTotalDays) * 100).toFixed(2) : 0;
 
+          // Slice to recent 10 daily logs if no custom range is defined
+          let displayedLedger = [...filteredLedger].sort((a, b) => b.date.localeCompare(a.date));
+          if (!customStart && !customEnd) {
+            displayedLedger = displayedLedger.slice(0, 10);
+          }
+
           return (
             <div className="space-y-6 animate-fade-in">
               <div className="flex justify-between items-center border-b border-dark-border pb-3">
                 <div>
                   <h3 className="text-base font-bold text-slate-200">Consolidated Performance Metrics</h3>
-                  <p className="text-[10px] text-slate-400 mt-0.5">Aggregated OJT daily tracker counts and interactive date filters.</p>
+                  <p className="text-[10px] text-slate-400 mt-0.5">Aggregated PNPC daily tracker counts and interactive date filters.</p>
                 </div>
                 <span className="text-[10px] bg-slate-800 text-slate-300 px-2.5 py-1 rounded font-bold border border-dark-border">
                   Total Tracked: {rangeTotalDays} Days
@@ -500,30 +506,28 @@ export default function ProfileFlashcard({ student, onNavigateToAttendance }) {
               {/* Dynamic matching logs list */}
               <div>
                 <span className="text-[10px] font-bold text-slate-400 block mb-2 uppercase tracking-wider">
-                  {customStart || customEnd ? "📝 Filtered Daily Workstation Logs" : "📝 Active OJT Attendance Ledger Rows"}
+                  {customStart || customEnd ? "📝 Filtered Daily Workstation Logs" : "📝 Recent 10 PNPC Attendance Ledger Rows"}
                 </span>
-                {filteredLedger.length > 0 ? (
+                {displayedLedger.length > 0 ? (
                   <div className="border border-dark-border rounded-xl overflow-hidden bg-dark-bg/25">
                     <div className="overflow-x-auto max-h-48 overflow-y-auto">
                       <table className="w-full text-left border-collapse text-[11px]">
                         <thead>
                           <tr className="bg-slate-900/60 text-slate-400 border-b border-dark-border font-bold">
                             <th className="p-2">DATE</th>
-                            <th className="p-2">SHIFT</th>
-                            <th className="p-2">IN TIME</th>
-                            <th className="p-2">OUT TIME</th>
-                            <th className="p-2">TOTAL HOURS</th>
+                            <th className="p-2">SHOP FLOOR / WORKPLACE</th>
+                            <th className="p-2">EMPLOYEE CATEGORY</th>
+                            <th className="p-2">EMPLOYEE GRADE</th>
                             <th className="p-2">STATUS</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-dark-border/40 text-slate-300">
-                          {filteredLedger.map((log, idx) => (
+                          {displayedLedger.map((log, idx) => (
                             <tr key={idx} className="hover:bg-dark-panel/40">
                               <td className="p-2 font-mono">{log.date}</td>
-                              <td className="p-2 text-slate-400">{log.shift || "Regular"}</td>
-                              <td className="p-2 font-mono">{log.in_time || "—"}</td>
-                              <td className="p-2 font-mono">{log.out_time || "—"}</td>
-                              <td className="p-2 font-semibold text-slate-400">{log.total_hours !== null && log.total_hours !== undefined ? `${log.total_hours} hrs` : "—"}</td>
+                              <td className="p-2 text-slate-400">{log.shop_floor || "—"}</td>
+                              <td className="p-2 font-mono text-slate-400">{log.punch_type || "—"}</td>
+                              <td className="p-2 text-slate-400">{log.remarks || "—"}</td>
                               <td className="p-2">
                                 <span className={`px-1.5 py-0.5 rounded font-bold text-[9px] border ${
                                   log.status === "Present" 
@@ -550,7 +554,7 @@ export default function ProfileFlashcard({ student, onNavigateToAttendance }) {
               <div className="flex justify-between items-center p-4 bg-dark-bg/40 border border-dark-border rounded-xl text-xs mt-4">
                 <div>
                   <span className="font-semibold text-slate-300">Stipend Attendance Payout Status:</span>
-                  <p className="text-[10px] text-slate-500 mt-0.5">Requires minimum 15 days active OJT attendance logs.</p>
+                  <p className="text-[10px] text-slate-500 mt-0.5">Requires minimum 15 days active PNPC attendance logs.</p>
                 </div>
                 <span className={`font-bold px-3 py-1.5 rounded-lg text-[10px] border ${
                   finance?.attendance_payout_eligible 
@@ -596,7 +600,7 @@ export default function ProfileFlashcard({ student, onNavigateToAttendance }) {
                   onClick={onNavigateToAttendance}
                   className="text-slate-400 hover:text-slate-200 text-xs font-semibold underline"
                 >
-                  👁 View Detailed Historical Log Grids inside Attendance console
+                  👁 View Detailed Historical Log Grids inside PNPC Attendance console
                 </button>
               </div>
             </div>

@@ -136,3 +136,15 @@ yarn-error.log*
 # OS Files
 .DS_Store
 Thumbs.db
+
+# Production Data & Databases (do not commit live data to version control)
+backend/*.db
+backend/*.db-journal
+backend/live_pnpc_sheet.*
+backend/live_ojt_sheet.*
+backend/sample_lifecycle_master.*
+backend/attendance_files/
+backend/app/temp_uploads/
+
+# Large test databases
+backend/test_erp*.db

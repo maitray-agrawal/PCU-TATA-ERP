@@ -3,7 +3,7 @@ import io
 import pandas as pd
 from typing import Dict, List, Tuple
 from sqlalchemy.orm import Session
-from .models import Student, AdmissionAcademic, Compliance, Finance
+from .models import Student, AdmissionAcademic, Compliance, Finance, DynamicMapping
 
 # Geographic standardization mapping
 STATE_MAPPING = {
@@ -91,7 +91,7 @@ def clean_cell_str(val) -> str:
 def process_sync_workbook(file_path: str, db: Session, override: bool = False) -> Dict[str, any]:
     """
     Processes user upload for Source Layer A or Source Layer B (Excel or CSV dynamically).
-    Enforces atomic transactions and unique ticket integrity checks.
+    Enforces atomic transactions and unique ticket/Per No integrity checks.
     """
     try:
         if file_path.endswith(".csv"):
@@ -120,34 +120,69 @@ def process_sync_workbook(file_path: str, db: Session, override: bool = False) -
             "error": "Unrecognized spreadsheet format. The file columns must match Source Layer A (Induction) or Source Layer B (Document List)."
         }
 
+    # Fetch active mapping version
+    mapping_type = "student_master" if layer == "LayerA" else "compliance"
+    active_mapping = db.query(DynamicMapping).filter(DynamicMapping.mapping_type == mapping_type, DynamicMapping.is_active == True).first()
+    mapping_dict = active_mapping.mapping_json if active_mapping else {}
+    mapping_version_str = f"Version {active_mapping.version}" if active_mapping else "Default Heuristics"
+
     cols = normalize_columns(df.columns)
-    ticket_col = next((c for c, clean in cols.items() if "ticket" in clean), None)
     
-    if not ticket_col:
+    # helper function to get cell value
+    def get_field_val(row, target_field, default_heuristics_col=None):
+        mapped_col = mapping_dict.get(target_field)
+        if mapped_col and mapped_col in row:
+            return clean_cell_str(row[mapped_col])
+        if target_field in row:
+            return clean_cell_str(row[target_field])
+        if default_heuristics_col and default_heuristics_col in row:
+            return clean_cell_str(row[default_heuristics_col])
+        return None
+
+    # Identify unique identifiers (Per No first, Ticket No fallback)
+    perno_col_mapped = mapping_dict.get("per_no")
+    ticket_col_mapped = mapping_dict.get("ticket_no")
+    
+    perno_col = perno_col_mapped if (perno_col_mapped and perno_col_mapped in df.columns) else next((c for c, clean in cols.items() if "perno" in clean or "personnel" in clean), None)
+    ticket_col = ticket_col_mapped if (ticket_col_mapped and ticket_col_mapped in df.columns) else next((c for c, clean in cols.items() if "ticket" in clean), None)
+    
+    id_col = perno_col or ticket_col
+    if not id_col:
         return {
             "success": False,
-            "error": "Column mapping failed: A unique 'Ticket No' column must be declared."
+            "error": f"Column mapping failed: A unique student identifier ('Per No' or 'Ticket No') must be declared. (Mapping used: {mapping_version_str})"
         }
         
-    # Filter rows with clean non-empty ticket numbers
-    df["clean_ticket"] = df[ticket_col].astype(str).str.strip()
-    df = df[df["clean_ticket"].notna() & (df["clean_ticket"] != "") & (df["clean_ticket"] != "nan")]
+    df["clean_id"] = df[id_col].astype(str).str.strip()
+    df["clean_id"] = df["clean_id"].apply(lambda x: x[:-2] if x.endswith(".0") else x)
+    df = df[df["clean_id"].notna() & (df["clean_id"] != "") & (df["clean_id"] != "nan")]
     
-    if df.empty:
-        return {"success": False, "error": "The uploaded spreadsheet contains zero valid student rows."}
+    # PCU Filter Rule: Only process students with Per No >= 11102150
+    def is_pcu(val_str):
+        try:
+            val_int = int(float(val_str))
+            return val_int >= 11102150
+        except ValueError:
+            return False
+            
+    df = df[df["clean_id"].apply(is_pcu)]
 
-    tickets_in_file = df["clean_ticket"].tolist()
+    if df.empty:
+        return {"success": False, "error": "The uploaded spreadsheet contains zero valid student rows matching the PCU threshold."}
+
+    ids_in_file = df["clean_id"].tolist()
     
     # --- IDEMPOTENCY UNIQUE CONSTRAINTS CHECK ---
-    existing_students = db.query(Student).filter(Student.ticket_no.in_(tickets_in_file)).all()
+    existing_students = db.query(Student).filter(
+        (Student.per_no.in_(ids_in_file)) | (Student.ticket_no.in_(ids_in_file))
+    ).all()
     
     if existing_students and not override:
-        # Collect conflict details for the HTTP 409 payloads
         conflicts = []
         for s in existing_students:
             batch_val = s.academics.quess_batch_no if s.academics else "Unknown"
             conflicts.append({
-                "ticket_no": s.ticket_no,
+                "ticket_no": s.per_no or s.ticket_no or "Unknown",
                 "full_name": s.full_name or "New Sync Profile",
                 "quess_batch_no": batch_val
             })
@@ -166,51 +201,72 @@ def process_sync_workbook(file_path: str, db: Session, override: bool = False) -
     
     for idx, row in df.iterrows():
         try:
-            ticket_no = str(row["clean_ticket"])
+            clean_id = str(row["clean_id"])
             
+            # Resolve per_no and ticket_no
+            if perno_col:
+                per_no = clean_id
+                t_val = row.get(ticket_col) if ticket_col else None
+                ticket_no = str(t_val).strip() if (t_val is not None and not pd.isna(t_val)) else per_no
+                if ticket_no.endswith(".0"):
+                    ticket_no = ticket_no[:-2]
+            else:
+                ticket_no = clean_id
+                per_no = clean_id
+                
             # Retrieve or construct student base
-            student_obj = db.query(Student).filter(Student.ticket_no == ticket_no).first()
+            student_obj = db.query(Student).filter(
+                (Student.per_no == per_no) | (Student.ticket_no == ticket_no)
+            ).first()
+            
             is_new = False
             if not student_obj:
-                student_obj = Student(ticket_no=ticket_no)
+                student_obj = Student(per_no=per_no, ticket_no=ticket_no)
                 is_new = True
+            else:
+                student_obj.per_no = per_no
+                student_obj.ticket_no = ticket_no
                 
             if layer == "LayerA":
                 # --- SOURCE LAYER A: DEMOGRAPHICS & STUDENT KEYS ---
-                full_name = clean_cell_str(row.get(next((c for c, cl in cols.items() if "fullnameasperaadharcard" in cl or "fullname" in cl or "name" in cl), "full_name")))
+                full_name = get_field_val(row, "full_name", next((c for c, cl in cols.items() if "fullnameasperaadharcard" in cl or "fullname" in cl or "name" in cl), "full_name"))
                 if not full_name:
                     full_name = "Unknown Student"
                     
-                father_name = clean_cell_str(row.get(next((c for c, cl in cols.items() if "fathername" in cl), "father_name")))
-                last_name = clean_cell_str(row.get(next((c for c, cl in cols.items() if "lastnamesirname" in cl or "sirname" in cl), "last_name")))
-                mother_name = clean_cell_str(row.get(next((c for c, cl in cols.items() if "mothername" in cl), "mother_name")))
+                father_name = get_field_val(row, "father_name", next((c for c, cl in cols.items() if "fathername" in cl), "father_name"))
+                last_name = get_field_val(row, "last_name", next((c for c, cl in cols.items() if "lastnamesirname" in cl or "sirname" in cl), "last_name"))
+                mother_name = get_field_val(row, "mother_name", next((c for c, cl in cols.items() if "mothername" in cl), "mother_name"))
                 
-                gender = clean_cell_str(row.get(next((c for c, cl in cols.items() if "gender" in cl), "gender")))
+                gender = get_field_val(row, "gender", next((c for c, cl in cols.items() if "gender" in cl), "gender"))
                 if gender:
                     gender = gender.strip().title()
                 else:
                     gender = "Not Specified"
                     
-                religion = clean_cell_str(row.get(next((c for c, cl in cols.items() if "religion" in cl), "religion")))
-                cast_category = clean_cell_str(row.get(next((c for c, cl in cols.items() if "castcategory" in cl), "cast_category")))
-                blood_group = clean_cell_str(row.get(next((c for c, cl in cols.items() if "bloodgroup" in cl), "blood_group")))
-                mother_tongue = clean_cell_str(row.get(next((c for c, cl in cols.items() if "monthertounge" in cl or "mothertongue" in cl), "mother_tongue")))
-                marital_status = clean_cell_str(row.get(next((c for c, cl in cols.items() if "maritalstatus" in cl), "marital_status")))
+                religion = get_field_val(row, "religion", next((c for c, cl in cols.items() if "religion" in cl), "religion"))
+                cast_category = get_field_val(row, "cast_category", next((c for c, cl in cols.items() if "castcategory" in cl), "cast_category"))
+                blood_group = get_field_val(row, "blood_group", next((c for c, cl in cols.items() if "bloodgroup" in cl), "blood_group"))
+                mother_tongue = get_field_val(row, "mother_tongue", next((c for c, cl in cols.items() if "monthertounge" in cl or "mothertongue" in cl), "mother_tongue"))
+                marital_status = get_field_val(row, "marital_status", next((c for c, cl in cols.items() if "maritalstatus" in cl), "marital_status"))
                 
-                dob = clean_cell_str(row.get(next((c for c, cl in cols.items() if "dateofbirthasperaadhar" in cl or "dob" in cl), "dob")))
+                dob = get_field_val(row, "dob", next((c for c, cl in cols.items() if "dateofbirthasperaadhar" in cl or "dob" in cl), "dob"))
                 if dob and dob.endswith("00:00:00"):
                     dob = dob.split(" ")[0]
                     
-                contact_no = clean_cell_str(row.get(next((c for c, cl in cols.items() if "contactnumberaadharlinkno" in cl or "contact" in cl or "phone" in cl or "mobile" in cl), "contact_no")))
-                email = clean_cell_str(row.get(next((c for c, cl in cols.items() if "email" in cl), "email")))
+                contact_no = get_field_val(row, "contact_no", next((c for c, cl in cols.items() if "contactnumberaadharlinkno" in cl or "contact" in cl or "phone" in cl or "mobile" in cl), "contact_no"))
+                alternate_mobile = get_field_val(row, "alternate_mobile", next((c for c, cl in cols.items() if "alternatemobile" in cl or "altmobile" in cl or "alternatephone" in cl), "alternate_mobile"))
+                email = get_field_val(row, "email", next((c for c, cl in cols.items() if "email" in cl), "email"))
+                address = get_field_val(row, "address", next((c for c, cl in cols.items() if "address" in cl or "permanentaddress" in cl or "localaddress" in cl), "address"))
+                pincode = get_field_val(row, "pincode", next((c for c, cl in cols.items() if "pincode" in cl or "pin" in cl or "zip" in cl), "pincode"))
+                region_classification = get_field_val(row, "region_classification", next((c for c, cl in cols.items() if "region" in cl or "regionclassification" in cl), "region_classification"))
                 
-                raw_district = clean_cell_str(row.get(next((c for c, cl in cols.items() if "district" in cl), "district")))
+                raw_district = get_field_val(row, "district", next((c for c, cl in cols.items() if "district" in cl), "district"))
                 district = normalize_geographic_data(raw_district)
                 
-                raw_state = clean_cell_str(row.get(next((c for c, cl in cols.items() if "state" in cl), "state")))
+                raw_state = get_field_val(row, "state", next((c for c, cl in cols.items() if "state" in cl), "state"))
                 state = normalize_geographic_data(raw_state)
                 
-                # Commit basic demographic changes
+                # Commit demographic changes
                 student_obj.full_name = full_name
                 student_obj.father_name = father_name
                 student_obj.last_name = last_name
@@ -223,9 +279,13 @@ def process_sync_workbook(file_path: str, db: Session, override: bool = False) -
                 student_obj.marital_status = marital_status
                 student_obj.dob = dob
                 student_obj.contact_no = contact_no
+                student_obj.alternate_mobile = alternate_mobile
                 student_obj.email = email
+                student_obj.address = address
                 student_obj.district = district
                 student_obj.state = state
+                student_obj.pincode = pincode
+                student_obj.region_classification = region_classification
                 
                 if is_new:
                     db.add(student_obj)
@@ -237,44 +297,44 @@ def process_sync_workbook(file_path: str, db: Session, override: bool = False) -
                     acad_obj = AdmissionAcademic(student_id=student_obj.student_id)
                     db.add(acad_obj)
                     
-                quess_batch_no = clean_cell_str(row.get(next((c for c, cl in cols.items() if "quessbatchno" in cl or "batch" in cl), "quess_batch_no")))
+                quess_batch_no = get_field_val(row, "quess_batch_no", next((c for c, cl in cols.items() if "quessbatchno" in cl or "batch" in cl), "quess_batch_no"))
                 if not quess_batch_no:
                     quess_batch_no = "B-2026"
                     
-                sr_no = clean_cell_str(row.get(next((c for c, cl in cols.items() if "srno" in cl), "sr_no")))
-                prn = clean_cell_str(row.get(next((c for c, cl in cols.items() if "prn" in cl), "prn")))
-                doj = clean_cell_str(row.get(next((c for c, cl in cols.items() if "doj" in cl), "doj")))
-                doa_in_pcu = clean_cell_str(row.get(next((c for c, cl in cols.items() if "doainpcu" in cl), "doa_in_pcu")))
-                medical_no = clean_cell_str(row.get(next((c for c, cl in cols.items() if "medicalno" in cl), "medical_no")))
-                apprentice_no = clean_cell_str(row.get(next((c for c, cl in cols.items() if "aprenticeno" in cl or "apprenticeno" in cl), "apprentice_no")))
+                sr_no = get_field_val(row, "sr_no", next((c for c, cl in cols.items() if "srno" in cl), "sr_no"))
+                prn = get_field_val(row, "prn", next((c for c, cl in cols.items() if "prn" in cl), "prn"))
+                doj = get_field_val(row, "doj", next((c for c, cl in cols.items() if "doj" in cl), "doj"))
+                doa_in_pcu = get_field_val(row, "doa_in_pcu", next((c for c, cl in cols.items() if "doainpcu" in cl), "doa_in_pcu"))
+                medical_no = get_field_val(row, "medical_no", next((c for c, cl in cols.items() if "medicalno" in cl), "medical_no"))
+                apprentice_no = get_field_val(row, "apprentice_no", next((c for c, cl in cols.items() if "aprenticeno" in cl or "apprenticeno" in cl), "apprentice_no"))
                 
-                date_of_joining = doj or clean_cell_str(row.get(next((c for c, cl in cols.items() if "joining" in cl or "dateofjoining" in cl), "date_of_joining")))
-                if date_of_joining and date_of_joining.endswith("00:00:00"):
-                    date_of_joining = date_of_joining.split(" ")[0]
+                date_of_joining = doj or get_field_val(row, "date_of_joining", next((c for c, cl in cols.items() if "joining" in cl or "dateofjoining" in cl), "date_of_joining"))
+                if date_of_joining and str(date_of_joining).endswith("00:00:00"):
+                    date_of_joining = str(date_of_joining).split(" ")[0]
                     
-                date_of_admission = clean_cell_str(row.get(next((c for c, cl in cols.items() if "admission" in cl or "dateofadmission" in cl), "date_of_admission")))
-                if date_of_admission and date_of_admission.endswith("00:00:00"):
-                    date_of_admission = date_of_admission.split(" ")[0]
+                date_of_admission = get_field_val(row, "date_of_admission", next((c for c, cl in cols.items() if "admission" in cl or "dateofadmission" in cl), "date_of_admission"))
+                if date_of_admission and str(date_of_admission).endswith("00:00:00"):
+                    date_of_admission = str(date_of_admission).split(" ")[0]
                     
-                stream_branch = clean_cell_str(row.get(next((c for c, cl in cols.items() if "stream" in cl or "trade" in cl or "branch" in cl), "stream_branch")))
+                stream_branch = get_field_val(row, "stream_branch", next((c for c, cl in cols.items() if "stream" in cl or "trade" in cl or "branch" in cl), "stream_branch"))
                 
-                raw_10th = row.get(next((c for c, cl in cols.items() if "10" in cl or "ssc" in cl or "tenth" in cl), "tenth_percentage"))
+                raw_10th = get_field_val(row, "tenth_percentage", next((c for c, cl in cols.items() if "10" in cl or "ssc" in cl or "tenth" in cl), "tenth_percentage"))
                 tenth_pct, tenth_pursuing = clean_academic_percentage(raw_10th)
                 
-                raw_12th = row.get(next((c for c, cl in cols.items() if "12" in cl or "hsc" in cl or "twelfth" in cl or "iti" in cl), "twelfth_iti_percentage"))
+                raw_12th = get_field_val(row, "twelfth_iti_percentage", next((c for c, cl in cols.items() if "12" in cl or "hsc" in cl or "twelfth" in cl or "iti" in cl), "twelfth_iti_percentage"))
                 twelfth_pct, twelfth_pursuing = clean_academic_percentage(raw_12th)
                 
                 student_obj.is_degree_pursuing = tenth_pursuing or twelfth_pursuing
                 
-                prior_institute = clean_cell_str(row.get(next((c for c, cl in cols.items() if "prior" in cl or "previous" in cl or "school" in cl or "institute" in cl), "prior_institute")))
+                prior_institute = get_field_val(row, "prior_institute", next((c for c, cl in cols.items() if "prior" in cl or "previous" in cl or "school" in cl or "institute" in cl), "prior_institute"))
                 
-                raw_gaps = row.get(next((c for c, cl in cols.items() if "gap" in cl), "enrollment_gaps"))
+                raw_gaps = get_field_val(row, "enrollment_gaps", next((c for c, cl in cols.items() if "gap" in cl), "enrollment_gaps"))
                 try:
                     enrollment_gaps = int(float(raw_gaps)) if not pd.isna(raw_gaps) else 0
                 except ValueError:
                     enrollment_gaps = 0
                     
-                qualification = clean_cell_str(row.get(next((c for c, cl in cols.items() if "qualification" in cl or "education" in cl), "qualification_education")))
+                qualification = get_field_val(row, "qualification_education", next((c for c, cl in cols.items() if "qualification" in cl or "education" in cl), "qualification_education"))
                 if not qualification:
                     if stream_branch and any(kw in stream_branch.lower() for kw in ["iti", "welder", "machinist", "fitter", "electrician"]):
                         qualification = "ITI"
@@ -299,27 +359,27 @@ def process_sync_workbook(file_path: str, db: Session, override: bool = False) -
 
             else:
                 # --- SOURCE LAYER B: COMPLIANCE STATUS & BANK DETAILS ---
-                raw_lc = str(row.get(next((c for c, cl in cols.items() if "lc" in cl or "leaving" in cl), "is_lc_submitted"))).strip().lower()
+                raw_lc = str(get_field_val(row, "is_lc_submitted", next((c for c, cl in cols.items() if "lc" in cl or "leaving" in cl), "is_lc_submitted"))).strip().lower()
                 is_lc_submitted = raw_lc in ["yes", "y", "true", "1", "submitted", "done"]
                 
-                raw_pending = str(row.get(next((c for c, cl in cols.items() if "pending" in cl or "missing" in cl), "pending_documents_array"))).strip()
+                raw_pending = str(get_field_val(row, "pending_documents_array", next((c for c, cl in cols.items() if "pending" in cl or "missing" in cl), "pending_documents_array"))).strip()
                 pending_docs = []
                 if raw_pending and raw_pending.lower() != "nan" and raw_pending.lower() != "none" and raw_pending.lower() != "nil":
                     pending_docs = [d.strip() for d in re.split(r"[,;|]", raw_pending) if d.strip()]
                     
-                admission_status = str(row.get(next((c for c, cl in cols.items() if "admstatus" in cl or "admissionstatus" in cl), "admission_status"))).strip().title()
+                admission_status = str(get_field_val(row, "admission_status", next((c for c, cl in cols.items() if "admstatus" in cl or "admissionstatus" in cl), "admission_status"))).strip().title()
                 if admission_status.lower() == "nan" or not admission_status:
                     admission_status = "Pending"
                     
-                bank_name = clean_cell_str(row.get(next((c for c, cl in cols.items() if "bank" in cl), "bank_name")))
-                account_no = clean_cell_str(row.get(next((c for c, cl in cols.items() if "account" in cl or "acc" in cl), "account_no")))
-                if account_no and "." in account_no and "e" in account_no.lower():
+                bank_name = get_field_val(row, "bank_name", next((c for c, cl in cols.items() if "bank" in cl), "bank_name"))
+                account_no = get_field_val(row, "account_no", next((c for c, cl in cols.items() if "account" in cl or "acc" in cl), "account_no"))
+                if account_no and "." in str(account_no) and "e" in str(account_no).lower():
                     try:
                         account_no = str(int(float(account_no)))
                     except ValueError:
                         pass
                         
-                ifsc_code = clean_cell_str(row.get(next((c for c, cl in cols.items() if "ifsc" in cl), "ifsc_code")))
+                ifsc_code = get_field_val(row, "ifsc_code", next((c for c, cl in cols.items() if "ifsc" in cl), "ifsc_code"))
                 if ifsc_code:
                     ifsc_code = ifsc_code.upper()
                     
@@ -370,11 +430,11 @@ def process_sync_workbook(file_path: str, db: Session, override: bool = False) -
             records_processed += 1
         except Exception as e:
             validation_errors += 1
-            seeding_errors.append(f"Row {idx} Failed (Ticket: {row.get('clean_ticket', 'Unknown')}): {str(e)}")
+            seeding_errors.append(f"Row {idx} Failed: {str(e)}")
             
     if seeding_errors and records_processed == 0:
         db.rollback()
-        return {"success": False, "error": f"Seed transaction aborted. First error: {seeding_errors[0]}"}
+        return {"success": False, "error": f"Seed transaction aborted. First error: {seeding_errors[0]} (Mapping used: {mapping_version_str})"}
         
     db.commit()
     return {

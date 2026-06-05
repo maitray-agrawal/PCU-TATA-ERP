@@ -6,7 +6,8 @@ class Student(Base):
     __tablename__ = "students"
 
     student_id = Column(Integer, primary_key=True, autoincrement=True)
-    ticket_no = Column(String, unique=True, index=True, nullable=False)
+    ticket_no = Column(String, unique=True, index=True, nullable=True)
+    per_no = Column(String, unique=True, index=True, nullable=True)
     full_name = Column(String, nullable=True)
     father_name = Column(String, nullable=True)
     last_name = Column(String, nullable=True)
@@ -19,9 +20,13 @@ class Student(Base):
     marital_status = Column(String, nullable=True)
     dob = Column(String, nullable=True)
     contact_no = Column(String, nullable=True)
+    alternate_mobile = Column(String, nullable=True)
     email = Column(String, nullable=True)
+    address = Column(String, nullable=True)
     district = Column(String, nullable=True)
     state = Column(String, nullable=True)
+    pincode = Column(String, nullable=True)
+    region_classification = Column(String, nullable=True)
     is_degree_pursuing = Column(Boolean, default=False, nullable=False)
     status = Column(String, default="Active", nullable=False)  # Active, Separated, Pending Completion
     dropout_reason = Column(String, nullable=True)
@@ -121,7 +126,12 @@ class StudentAttendanceLedger(Base):
     ticket_no = Column(
         String,
         ForeignKey("students.ticket_no", ondelete="CASCADE"),
-        nullable=False,
+        nullable=True,
+    )
+    per_no = Column(
+        String,
+        ForeignKey("students.per_no", ondelete="CASCADE"),
+        nullable=True,
     )
     date = Column(String, nullable=False)  # YYYY-MM-DD
     status = Column(String, nullable=False)  # "Present" or "Absent"
@@ -133,6 +143,7 @@ class StudentAttendanceLedger(Base):
     line_manager_name = Column(String, nullable=True)
     
     # Metadata & Work-Center Attributes
+    psa = Column(String, nullable=True)
     psa_text = Column(String, nullable=True)
     cost_centre = Column(String, nullable=True)
     cost_centre_text = Column(String, nullable=True)
@@ -142,10 +153,54 @@ class StudentAttendanceLedger(Base):
     # Extra daily log metrics
     total_hours = Column(Float, nullable=True)
     remarks = Column(String, nullable=True)
+    employee_grade = Column(String, nullable=True)
     punctuality_status = Column(String, nullable=True)
     punch_type = Column(String, nullable=True)
     work_status = Column(String, nullable=True)
 
-    __table_args__ = (UniqueConstraint("ticket_no", "date", name="uq_ticket_date"),)
+    __table_args__ = (UniqueConstraint("per_no", "date", name="uq_per_date"),)
 
     student = relationship("Student", back_populates="attendance_ledger", foreign_keys=[student_id])
+
+
+class AttendanceUploadHistory(Base):
+    __tablename__ = "attendance_upload_history"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    upload_timestamp = Column(String, nullable=False)
+    filename = Column(String, nullable=False)
+    rows_processed = Column(Integer, nullable=False, default=0)
+    rows_matched = Column(Integer, nullable=False, default=0)
+    rows_inserted = Column(Integer, nullable=False, default=0)
+    rows_updated = Column(Integer, nullable=False, default=0)
+    rows_skipped = Column(Integer, nullable=False, default=0)
+    upload_status = Column(String, nullable=False)
+    upload_user = Column(String, nullable=True, default="System Admin")
+    failure_reason = Column(String, nullable=True)
+    mapping_version = Column(String, nullable=True)
+
+
+class IngestionErrorLog(Base):
+    __tablename__ = "ingestion_error_logs"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    filename = Column(String, nullable=False)
+    exception_type = Column(String, nullable=False)
+    exception_message = Column(String, nullable=False)
+    full_traceback = Column(String, nullable=False)
+    timestamp = Column(String, nullable=False)
+
+
+class DynamicMapping(Base):
+    __tablename__ = "dynamic_mappings"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    version = Column(Integer, nullable=False)
+    name = Column(String, nullable=False)
+    mapping_type = Column(String, nullable=False)  # "student_master" (Layer A), "compliance" (Layer B), "attendance" (Layer C)
+    sheet_name = Column(String, nullable=True)
+    mapping_json = Column(JSON, nullable=False)
+    created_at = Column(String, nullable=False)
+    is_active = Column(Boolean, default=True, nullable=False)
+
+

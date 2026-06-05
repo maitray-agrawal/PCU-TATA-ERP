@@ -2,6 +2,7 @@ from pydantic import BaseModel, EmailStr
 from typing import List, Optional
 
 class AttendanceLedgerBase(BaseModel):
+    per_no: Optional[str] = None
     ticket_no: str
     date: str
     status: str
@@ -13,6 +14,7 @@ class AttendanceLedgerBase(BaseModel):
     line_manager_name: Optional[str] = None
     
     # Metadata & Work-Center Attributes
+    psa: Optional[str] = None
     psa_text: Optional[str] = None
     cost_centre: Optional[str] = None
     cost_centre_text: Optional[str] = None
@@ -25,6 +27,7 @@ class AttendanceLedgerBase(BaseModel):
     punctuality_status: Optional[str] = None
     punch_type: Optional[str] = None
     work_status: Optional[str] = None
+    employee_grade: Optional[str] = None
 
     class Config:
         from_attributes = True
@@ -73,22 +76,27 @@ class FinanceBase(BaseModel):
         from_attributes = True
 
 class StudentBase(BaseModel):
-    ticket_no: str
+    per_no: Optional[str] = None
+    ticket_no: Optional[str] = None
     full_name: str
     father_name: Optional[str] = None
     last_name: Optional[str] = None
     mother_name: Optional[str] = None
-    gender: str
+    gender: Optional[str] = None
     religion: Optional[str] = None
     cast_category: Optional[str] = None
     blood_group: Optional[str] = None
     mother_tongue: Optional[str] = None
     marital_status: Optional[str] = None
-    dob: str
+    dob: Optional[str] = None
     contact_no: Optional[str] = None
-    email: Optional[EmailStr] = None
+    alternate_mobile: Optional[str] = None
+    email: Optional[str] = None
+    address: Optional[str] = None
     district: Optional[str] = None
     state: Optional[str] = None
+    pincode: Optional[str] = None
+    region_classification: Optional[str] = None
     is_degree_pursuing: bool = False
     status: str = "Active"
     dropout_reason: Optional[str] = None

@@ -3,6 +3,7 @@ import UploadDashboard from "./components/UploadDashboard";
 import SearchEngine from "./components/SearchEngine";
 import ProfileFlashcard from "./components/ProfileFlashcard";
 import AttendancePage from "./components/AttendancePage";
+import Dashboard from "./components/Dashboard";
 
 export default function App() {
   const [selectedStudent, setSelectedStudent] = useState(null);
@@ -34,14 +35,14 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-dark-bg text-slate-100 flex flex-col font-sans selection:bg-brand-500 selection:text-white">
-      
+
       {/* TOP HEADER CONTROLS */}
       <header className="glass-panel border-b border-dark-border py-4 px-6 sticky top-0 z-50 shadow-glass">
         <div className="max-w-7xl mx-auto flex items-center justify-between">
-          
+
           <div className="flex items-center gap-3 cursor-pointer" onClick={() => navigateTo("/")}>
             <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-brand-600 to-sky-400 flex items-center justify-center font-bold text-white shadow-md text-lg">
-              PCU 
+              PCU
             </div>
             <div>
               <h1 className="text-lg font-bold tracking-tight text-slate-100 flex items-center gap-2">
@@ -53,38 +54,45 @@ export default function App() {
               <p className="text-[10px] text-slate-400">Student Lifecycle & Operational Ingestion Engine</p>
             </div>
           </div>
-          
+
           {/* NAVIGATION BAR ROUTERS */}
           <nav className="hidden md:flex items-center gap-4 text-xs font-bold text-slate-300">
             <button
               onClick={() => navigateTo("/")}
-              className={`px-3 py-2 rounded-lg transition-all ${
-                currentPath === "/" 
-                  ? "bg-slate-800 text-brand-400 border border-dark-border" 
-                  : "hover:text-slate-100"
-              }`}
+              className={`px-3 py-2 rounded-lg transition-all ${currentPath === "/"
+                ? "bg-slate-800 text-brand-400 border border-dark-border"
+                : "hover:text-slate-100"
+                }`}
             >
               Portal Search
             </button>
-            
+
             <button
               onClick={() => navigateTo("/attendance")}
-              className={`px-3 py-2 rounded-lg transition-all ${
-                currentPath === "/attendance" 
-                  ? "bg-slate-800 text-sky-400 border border-dark-border" 
-                  : "hover:text-slate-100"
-              }`}
+              className={`px-3 py-2 rounded-lg transition-all ${currentPath === "/attendance"
+                ? "bg-slate-800 text-sky-400 border border-dark-border"
+                : "hover:text-slate-100"
+                }`}
             >
               Attendance Console
             </button>
 
             <button
+              onClick={() => navigateTo("/dashboard")}
+              className={`px-3 py-2 rounded-lg transition-all ${currentPath === "/dashboard"
+                ? "bg-slate-800 text-amber-400 border border-dark-border"
+                : "hover:text-slate-100"
+                }`}
+            >
+              Operations Dashboard
+            </button>
+
+            <button
               onClick={() => setShowIngestion(!showIngestion)}
-              className={`px-3 py-2 rounded-lg transition-all border ${
-                showIngestion
-                  ? "bg-brand-950/30 border-brand-500/30 text-brand-400"
-                  : "bg-slate-900 border-dark-border hover:bg-slate-800"
-              }`}
+              className={`px-3 py-2 rounded-lg transition-all border ${showIngestion
+                ? "bg-brand-950/30 border-brand-500/30 text-brand-400"
+                : "bg-slate-900 border-dark-border hover:bg-slate-800"
+                }`}
             >
               Data Ingestion Gateway {showIngestion ? "▲" : "▼"}
             </button>
@@ -111,29 +119,34 @@ export default function App() {
 
       {/* MAIN ROUTER SWITCH VIEWS */}
       <main className="flex-1 w-full mx-auto p-4 sm:p-6 lg:p-8">
-        
+
         {currentPath === "/attendance" ? (
-          
+
           /* ISOLATED ATTENDANCE MANAGEMENT ARCHITECTURE VIEW */
           <AttendancePage />
 
+        ) : currentPath === "/dashboard" ? (
+
+          /* DYNAMIC OPERATIONS DASHBOARD VIEW */
+          <Dashboard />
+
         ) : (
-          
+
           /* HOMEPAGE VIEW: MINIMALIST GLOBALLY CENTERED SEARCH ENGINE & CARD RENDERING CORE */
           <div className="space-y-6 animate-fade-in">
-            
+
             {/* Center positioned search viewport */}
-            <SearchEngine 
-              onStudentSelect={handleStudentSelect} 
+            <SearchEngine
+              onStudentSelect={handleStudentSelect}
               selectedStudent={selectedStudent}
-              refreshTrigger={refreshTrigger} 
+              refreshTrigger={refreshTrigger}
             />
 
             {/* Stands alone demographic card rendered on search hit */}
             {selectedStudent && (
-              <ProfileFlashcard 
-                student={selectedStudent} 
-                onNavigateToAttendance={() => navigateTo("/attendance")} 
+              <ProfileFlashcard
+                student={selectedStudent}
+                onNavigateToAttendance={() => navigateTo("/attendance")}
               />
             )}
 

@@ -64,7 +64,7 @@ export default function SearchEngine({ onStudentSelect, selectedStudent, refresh
           <p className="text-xs text-slate-400 mt-1">Unified partial lookup by Batch Code (B-...), Ticket ID (T-...), or Name.</p>
           <button
             onClick={async () => {
-              if (window.confirm("🚨 WARNING: Are you sure you want to permanently clear all registered student and OJT attendance records from database?")) {
+              if (window.confirm("🚨 WARNING: Are you sure you want to permanently clear all registered student and PNPC attendance records from database?")) {
                 const response = await fetch(`${API_BASE}/database/clear`, { method: "POST" });
                 if (response.ok) {
                   alert("Database wiped successfully. Seed sample data deleted.");
@@ -81,51 +81,65 @@ export default function SearchEngine({ onStudentSelect, selectedStudent, refresh
         </div>
 
         {/* COMPOSITE SEARCH BAR FRAME */}
-        <div className="relative flex items-center bg-dark-bg/95 border border-dark-border focus-within:border-brand-500 rounded-2xl transition-all pr-3 focus-within:ring-2 focus-within:ring-brand-500/10">
-          <input
-            type="text"
-            value={queryStr}
-            onChange={(e) => setQueryStr(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                fetchStudents();
-              }
-            }}
-            placeholder="Type T-1001, B-2026-A, Aarav Sharma..."
-            className="w-full bg-transparent px-5 py-4 text-sm text-slate-200 placeholder-slate-500 outline-none"
-          />
-          
-          <div className="flex items-center gap-2">
-            {queryStr && (
-              <button
-                onClick={() => {
-                  setQueryStr("");
-                  setStudents([]);
-                }}
-                className="p-1.5 text-slate-400 hover:text-rose-400 text-xs transition-all font-bold"
-                title="Clear search input"
-              >
-                ✕
-              </button>
-            )}
-
-            {isLoading && (
-              <span className="w-4 h-4 rounded-full border-2 border-brand-500 border-t-transparent animate-spin inline-block"></span>
-            )}
+        <div className="relative flex flex-col bg-dark-bg/95 border border-dark-border focus-within:border-brand-500 rounded-2xl transition-all pr-3 focus-within:ring-2 focus-within:ring-brand-500/10">
+          <div className="flex items-center w-full">
+            <input
+              type="text"
+              value={queryStr}
+              onChange={(e) => setQueryStr(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  fetchStudents();
+                }
+              }}
+              placeholder="Type T-1001, B-2026-A, Aarav Sharma..."
+              className="w-full bg-transparent px-5 py-4 text-sm text-slate-200 placeholder-slate-500 outline-none"
+            />
             
-            {/* Inline Sleek Micro-Filter Toggle Icon */}
-            <button
-              onClick={() => setIsFilterOpen(!isFilterOpen)}
-              className={`p-2 rounded-xl text-xs font-bold border transition-all ${
-                isFilterOpen || qualification || trade
-                  ? "bg-brand-500/10 border-brand-500/30 text-brand-400"
-                  : "bg-slate-800/40 border-slate-700/60 text-slate-400 hover:text-slate-200"
-              }`}
-              title="Toggle filter scope drawer"
-            >
-              ⚙️ Filter
-            </button>
+            <div className="flex items-center gap-2">
+              {queryStr && (
+                <button
+                  onClick={() => {
+                    setQueryStr("");
+                    setStudents([]);
+                  }}
+                  className="p-1.5 text-slate-400 hover:text-rose-400 text-xs transition-all font-bold"
+                  title="Clear search input"
+                >
+                  ✕
+                </button>
+              )}
+
+              {isLoading && (
+                <span className="w-4 h-4 rounded-full border-2 border-brand-500 border-t-transparent animate-spin inline-block"></span>
+              )}
+              
+              {/* Inline Sleek Micro-Filter Toggle Icon */}
+              <button
+                onClick={() => setIsFilterOpen(!isFilterOpen)}
+                className={`p-2 rounded-xl text-xs font-bold border transition-all ${
+                  isFilterOpen || qualification || trade
+                    ? "bg-brand-500/10 border-brand-500/30 text-brand-400"
+                    : "bg-slate-800/40 border-slate-700/60 text-slate-400 hover:text-slate-200"
+                }`}
+                title="Toggle filter scope drawer"
+              >
+                ⚙️ Filter
+              </button>
+            </div>
           </div>
+          {queryStr && (
+            <div className="px-5 pb-2 text-[10px] font-mono text-brand-400 flex items-center gap-1.5 border-t border-dark-border/20 pt-1.5">
+              <span>🔍 Mode:</span>
+              <span>
+                {queryStr.toUpperCase().startsWith("T-") 
+                  ? "Searching by Ticket ID" 
+                  : queryStr.toUpperCase().startsWith("B-") 
+                    ? "Searching by Batch Code" 
+                    : "Searching by Student Name"}
+              </span>
+            </div>
+          )}
         </div>
 
         {/* QUICK-FILTER PILLS DISPLAY */}
