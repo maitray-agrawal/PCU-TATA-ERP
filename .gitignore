@@ -117,6 +117,8 @@ backend/app/erp.db
 backend/app/erp.db-journal
 backend/erp.db
 backend/erp.db-journal
+erp.db
+erp.db-journal
 backend/live_ojt_sheet.*
 backend/sync_temp_*
 live_ojt_sheet.*

@@ -22,10 +22,10 @@ export default {
           950: '#022c22',
         },
         dark: {
-          bg: '#0a0f1d',      // Deep space space-cadet navy-dark
-          panel: '#131c31',   // Slate panel
-          card: '#1b2644',    // Sub-card panel
-          border: '#24345d',  // Clean border slate
+          bg: '#F8FAFC',      // Corporate light gray canvas
+          panel: '#FFFFFF',   // Pure white panel container
+          card: '#F8FAFC',    // Light gray card container
+          border: '#E2E8F0',  // Slate border
         }
       },
       animation: {

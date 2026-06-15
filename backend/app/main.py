@@ -666,21 +666,15 @@ def search_students_card(
     
     # 1. COMPOSITE KEY INDEX LOOKUP (Batch, Ticket, Name, Per No)
     if query_str and query_str.strip():
-        term = query_str.strip()
-        upper_term = term.upper()
-        
-        if upper_term.startswith("T-"):
-            query = query.filter(Student.ticket_no == term)
-        elif upper_term.startswith("B-"):
-            query = query.filter(AdmissionAcademic.quess_batch_no.ilike(f"%{term}%"))
-        else:
-            query = query.filter(
-                or_(
-                    Student.per_no == term,
-                    Student.ticket_no == term,
-                    Student.full_name.ilike(f"%{term}%")
-                )
+        clean_term = query_str.strip().replace("T-", "").replace("B-", "").strip()
+        query = query.filter(
+            or_(
+                Student.per_no == clean_term,
+                Student.ticket_no == clean_term,
+                Student.full_name.ilike(f"%{clean_term}%"),
+                AdmissionAcademic.quess_batch_no.ilike(f"%{clean_term}%")
             )
+        )
 
     # 2. MULTI-FEATURE COMPONENT FILTERING
     if qualification_education:
@@ -948,6 +942,26 @@ def get_attendance_analytics(db: Session = Depends(get_db)):
             StudentAttendanceLedger.status == "Absent"
         ).count()
         
+    # Aggregate attendance status counts per student in a single query
+    from sqlalchemy import func
+    attendance_counts = db.query(
+        StudentAttendanceLedger.student_id,
+        StudentAttendanceLedger.status,
+        func.count(StudentAttendanceLedger.attendance_id)
+    ).group_by(
+        StudentAttendanceLedger.student_id,
+        StudentAttendanceLedger.status
+    ).all()
+    
+    student_stats = {}
+    for sid, status, cnt in attendance_counts:
+        if sid not in student_stats:
+            student_stats[sid] = {"present": 0, "absent": 0}
+        if status == "Present":
+            student_stats[sid]["present"] = cnt
+        elif status == "Absent":
+            student_stats[sid]["absent"] = cnt
+
     # Batch-wise metrics
     batch_metrics = {}
     students = db.query(Student).all()
@@ -957,16 +971,9 @@ def get_attendance_analytics(db: Session = Depends(get_db)):
             batch_metrics[batch] = {"total": 0, "present": 0, "absent": 0}
         batch_metrics[batch]["total"] += 1
         
-        p_count = db.query(StudentAttendanceLedger).filter(
-            StudentAttendanceLedger.student_id == s.student_id,
-            StudentAttendanceLedger.status == "Present"
-        ).count()
-        a_count = db.query(StudentAttendanceLedger).filter(
-            StudentAttendanceLedger.student_id == s.student_id,
-            StudentAttendanceLedger.status == "Absent"
-        ).count()
-        batch_metrics[batch]["present"] += p_count
-        batch_metrics[batch]["absent"] += a_count
+        stats = student_stats.get(s.student_id, {"present": 0, "absent": 0})
+        batch_metrics[batch]["present"] += stats["present"]
+        batch_metrics[batch]["absent"] += stats["absent"]
         
     batch_list = []
     for batch, m in batch_metrics.items():
@@ -988,16 +995,9 @@ def get_attendance_analytics(db: Session = Depends(get_db)):
             district_metrics[district] = {"total": 0, "present": 0, "absent": 0}
         district_metrics[district]["total"] += 1
         
-        p_count = db.query(StudentAttendanceLedger).filter(
-            StudentAttendanceLedger.student_id == s.student_id,
-            StudentAttendanceLedger.status == "Present"
-        ).count()
-        a_count = db.query(StudentAttendanceLedger).filter(
-            StudentAttendanceLedger.student_id == s.student_id,
-            StudentAttendanceLedger.status == "Absent"
-        ).count()
-        district_metrics[district]["present"] += p_count
-        district_metrics[district]["absent"] += a_count
+        stats = student_stats.get(s.student_id, {"present": 0, "absent": 0})
+        district_metrics[district]["present"] += stats["present"]
+        district_metrics[district]["absent"] += stats["absent"]
         
     district_list = []
     for dist, m in district_metrics.items():

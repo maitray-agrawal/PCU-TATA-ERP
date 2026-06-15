@@ -230,36 +230,8 @@ export default function ProfileFlashcard({ student, onNavigateToAttendance }) {
                 <span className="text-slate-400 block mb-1">AADHAR LINK NO.</span>
                 <span className="font-semibold text-slate-200">📞 {student.contact_no || "Not Registered"}</span>
               </div>
-              <div>
-                <span className="text-slate-400 block mb-1">FATHER NAME</span>
-                <span className="font-semibold text-slate-300">{student.father_name || "Not Specified"}</span>
-              </div>
-                <div>
-                <span className="text-slate-400 block mb-1">MOTHER NAME</span>
-                <span className="font-semibold text-slate-300">{student.mother_name || "Not Specified"}</span>
-              </div>
-              <div>
-                <span className="text-slate-400 block mb-1">MARITAL STATUS</span>
-                <span className="font-semibold text-slate-300">{student.marital_status || "Not Specified"}</span>
-              </div>
-            </div>
-
-            <div className="border-t border-dark-border/40 pt-5 mt-4">
-              <span className="text-[10px] font-bold text-slate-400 block mb-3 uppercase tracking-wider">Identity Registry Cross-References (Compliance Masked)</span>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="bg-dark-bg/60 border border-dark-border p-3.5 rounded-xl flex justify-between items-center text-xs">
-                  <span className="text-slate-400">🛡️ Aadhar Card Identity Token:</span>
-                  <span className="font-mono bg-slate-900 px-3 py-1 rounded text-rose-400 font-bold border border-rose-500/10">
-                    [Aadhaar Redacted]
-                  </span>
-                </div>
-                <div className="bg-dark-bg/60 border border-dark-border p-3.5 rounded-xl flex justify-between items-center text-xs">
-                  <span className="text-slate-400">💳 PAN Card Registry Token:</span>
-                  <span className="font-mono bg-slate-900 px-3 py-1 rounded text-rose-400 font-bold border border-rose-500/10">
-                    [PAN Redacted]
-                  </span>
-                </div>
-              </div>
+            
+                
             </div>
 
             <div className="border-t border-dark-border/40 pt-4 text-xs">

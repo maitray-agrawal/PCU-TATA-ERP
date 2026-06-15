@@ -21,6 +21,12 @@ def clean_cell_str(val) -> Optional[str]:
     s = str(val).strip()
     if s.lower() in ["nan", "none", "nil", "null", "nan.0", "-", "not specified"]:
         return None
+    if s.endswith(".0"):
+        try:
+            float(s)
+            s = s[:-2]
+        except ValueError:
+            pass
     return s
 
 def clean_academic_percentage(val) -> Tuple[float, bool]:
@@ -33,9 +39,11 @@ def clean_academic_percentage(val) -> Tuple[float, bool]:
     val_cleaned = re.sub(r"[%\s℅]", "", val_str)
     try:
         parsed = float(val_cleaned)
-        # Handle cases where percentage is stored as 0.XX (SQL legacy) vs XX.XX (Spreadsheet)
+        # Handle cases where percentage is stored as 0.XX vs XX.XX
         if 0.0 < parsed <= 1.0:
-            parsed = round(parsed * 100, 4)
+            parsed = round(parsed * 100, 2)
+        else:
+            parsed = round(parsed, 2)
         return parsed, False
     except ValueError:
         return 0.0, False
@@ -172,14 +180,15 @@ def process_sync_workbook(file_path: str, db: Session, override: bool = True, du
             return False
 
     # MOR Snapshot Discovery
-    mor_pattern = re.compile(r"Active/Inactive|MOR", re.IGNORECASE)
+    mor_pattern = re.compile(r"Active/Inactive|Current Active / Inactive|MOR",re.IGNORECASE)
     mor_cols = [c for c in df.columns if mor_pattern.search(str(c))]
     mor_cols.sort(key=get_mor_chrono_key) 
 
     records_processed = 0
     records_updated = 0
     records_skipped = 0
-    db.begin_nested()
+    
+    savepoint = db.begin_nested()
 
     try:
         for idx, row in df.iterrows():
@@ -190,6 +199,49 @@ def process_sync_workbook(file_path: str, db: Session, override: bool = True, du
                 if pd.isna(row[ticket_col_name]) or str(row[ticket_col_name]).strip() == "":
                     continue
                 # If it's a valid ID but below the PCU boundary, we skip it
+                records_skipped += 1
+                continue
+
+            # Defensive calendar parsing and format conversions
+            try:
+                dob = clean_cell_str(row.get("Date Of Birth (As per Aadhar)"))
+                if dob:
+                    dob_str = str(dob).strip()
+                    if " " in dob_str: dob_str = dob_str.split(" ")[0]
+                    if "T" in dob_str: dob_str = dob_str.split("T")[0]
+                    dob = dob_str
+                    if not validate_date(dob):
+                        raise ValueError(f"Malformed DOB: '{dob}'")
+
+                doj = clean_cell_str(row.get("DOJ"))
+                if doj:
+                    doj_str = str(doj).strip()
+                    if " " in doj_str: doj_str = doj_str.split(" ")[0]
+                    if "T" in doj_str: doj_str = doj_str.split("T")[0]
+                    doj = doj_str
+                    if not validate_date(doj):
+                        raise ValueError(f"Malformed DOJ: '{doj}'")
+
+                doe = clean_cell_str(row.get("DOE"))
+                if doe:
+                    doe_str = str(doe).strip()
+                    if " " in doe_str: doe_str = doe_str.split(" ")[0]
+                    if "T" in doe_str: doe_str = doe_str.split("T")[0]
+                    doe = doe_str
+                    if not validate_date(doe):
+                        raise ValueError(f"Malformed DOE: '{doe}'")
+
+                doa_pcu = clean_cell_str(row.get("DOA in PCU"))
+                if doa_pcu:
+                    doa_pcu_str = str(doa_pcu).strip()
+                    if " " in doa_pcu_str: doa_pcu_str = doa_pcu_str.split(" ")[0]
+                    if "T" in doa_pcu_str: doa_pcu_str = doa_pcu_str.split("T")[0]
+                    doa_pcu = doa_pcu_str
+                    if not validate_date(doa_pcu):
+                        raise ValueError(f"Malformed DOA in PCU: '{doa_pcu}'")
+            except Exception as e:
+                # Intercept the failure within the active row loop, skip the entry cleanly,
+                # and prevent unhandled exceptions from triggering a complete session rollback.
                 records_skipped += 1
                 continue
 
@@ -214,23 +266,16 @@ def process_sync_workbook(file_path: str, db: Session, override: bool = True, du
             if not full_name:
                 raise ValueError(f"Missing 'Full Name (As per Aadhar Card)' at row {idx+2}")
             
-            father_name = clean_cell_str(row.get("Father Name"))
-            last_name = clean_cell_str(row.get("Last Name ( Sir name )"))
-            mother_name = clean_cell_str(row.get("Mother Name"))
+            father_name = None
+            last_name = None
+            mother_name = None
             gender = clean_cell_str(row.get("Gender"))
             religion = clean_cell_str(row.get("Religion"))
             cast_category = clean_cell_str(row.get("Cast Category"))
             blood_group = clean_cell_str(row.get("Blood Group"))
-            mother_tongue = clean_cell_str(row.get("Monther Tounge"))
-            marital_status = clean_cell_str(row.get("Marital Status"))
-            dob = clean_cell_str(row.get("Date Of Birth (As per Aadhar)"))
-            if dob:
-                dob_str = str(dob).strip()
-                if " " in dob_str: dob_str = dob_str.split(" ")[0]
-                if "T" in dob_str: dob_str = dob_str.split("T")[0]
-                dob = dob_str
-                if not validate_date(dob):
-                    raise ValueError(f"Malformed DOB: '{dob}' at row {idx+2}")
+            mother_tongue = None
+            marital_status = None
+            # dob is already parsed and validated above
 
             contact_no = clean_cell_str(row.get("Contact Number (Aadhar Link No. )"))
             alternate_mobile = clean_cell_str(row.get("Alternate Mobile Number"))
@@ -241,29 +286,10 @@ def process_sync_workbook(file_path: str, db: Session, override: bool = True, du
             exam_cycle = clean_cell_str(row.get("Exam Cycle"))
             quess_batch = clean_cell_str(row.get("Quess Batch No"))
             sr_no = clean_cell_str(row.get("SR No"))
-            prn = clean_cell_str(row.get("PRN"))
-            doj = clean_cell_str(row.get("DOJ"))
-            if doj:
-                doj_str = str(doj).strip()
-                if " " in doj_str: doj_str = doj_str.split(" ")[0]
-                if "T" in doj_str: doj_str = doj_str.split("T")[0]
-                doj = doj_str
-                if not validate_date(doj):
-                    raise ValueError(f"Malformed DOJ: '{doj}' at row {idx+2}")
-
-            doe = clean_cell_str(row.get("DOE"))
-            if doe:
-                doe_str = str(doe).strip()
-                if " " in doe_str: doe_str = doe_str.split(" ")[0]
-                if "T" in doe_str: doe_str = doe_str.split("T")[0]
-                doe = doe_str
-
-            doa_pcu = clean_cell_str(row.get("DOA in PCU"))
-            if doa_pcu:
-                doa_pcu_str = str(doa_pcu).strip()
-                if " " in doa_pcu_str: doa_pcu_str = doa_pcu_str.split(" ")[0]
-                if "T" in doa_pcu_str: doa_pcu_str = doa_pcu_str.split("T")[0]
-                doa_pcu = doa_pcu_str
+            prn = None
+            # doj is already parsed and validated above
+            # doe is already parsed and validated above
+            # doa_pcu is already parsed and validated above
 
             medical_no = clean_cell_str(row.get("Medical No"))
             apprentice_no = clean_cell_str(row.get("Aprentice No"))
@@ -272,31 +298,31 @@ def process_sync_workbook(file_path: str, db: Session, override: bool = True, du
             qualification = clean_cell_str(row.get("Qualification/Education"))
             stream = clean_cell_str(row.get("Trade/ Stream/ Branch"))
             tenth_pct, tenth_pursuing = clean_academic_percentage(row.get("10th Percentage"))
-            tenth_seat = clean_cell_str(row.get("10th Seat No./ Roll No."))
+            tenth_seat = None
             twelfth_pct, twelfth_pursuing = clean_academic_percentage(row.get("12th / ITI Percentage"))
-            twelfth_year = clean_cell_str(row.get("12th / ITI Passing Year"))
-            last_school = clean_cell_str(row.get("Last School/College/Institute/ITI Name"))
+            twelfth_year = None
+            last_school = None
             
             # 3. Compliance, Finance, & Operations
-            address_aadhar = clean_cell_str(row.get("Full Adress (As per Aadhar)"))
-            city = clean_cell_str(row.get("City/ Village Name"))
+            address_aadhar = None
+            city = None
             district = normalize_geographic_data(row.get("District Name"))
             state = normalize_geographic_data(row.get("State"))
             pincode = clean_cell_str(row.get("Pin Code/ Postal Code ( As per Aadhar)"))
-            local_address = clean_cell_str(row.get("Current Address/ Local Address"))
+            local_address = None
             
-            aadhar_no = clean_cell_str(row.get("Aadhar Card Number"))
-            pan_no = clean_cell_str(row.get("Pan Card Number"))
-            bank_name = clean_cell_str(row.get("Bank Name"))
-            bank_ifsc = clean_cell_str(row.get("Bank Ifsc Code"))
-            bank_acc = clean_cell_str(row.get("Bank Account No."))
+            aadhar_no = None
+            pan_no = None
+            bank_name = None
+            bank_ifsc = None
+            bank_acc = None
             
-            quess_reason = clean_cell_str(row.get("QuessReason"))
-            reference_name = clean_cell_str(row.get("Reference Name"))
+            quess_reason = None
+            reference_name = None
             comment_remark = clean_cell_str(row.get("Comment/Remark/Separated (Left)"))
             pcu_admission_status = clean_cell_str(row.get("PCU Admission (Present/Absent)"))
             is_lc_submitted = str(pcu_admission_status).lower() in ["present", "yes", "true", "1"]
-            duplicate_flag = clean_cell_str(row.get("Duplicate"))
+            duplicate_flag = None
             access_control_grp = clean_cell_str(row.get("Access control group"))
 
             # Live MOR Tracking
@@ -382,18 +408,28 @@ def process_sync_workbook(file_path: str, db: Session, override: bool = True, du
             db.flush()
             records_processed += 1
 
+        if records_processed == 0 and records_skipped == 0:
+            savepoint.rollback()
+            db.commit()
+            return {"success": False, "error": "No valid student records were found to ingest."}
+
+        savepoint.commit()
+        db.commit()
+
     except Exception as e:
-        db.rollback()
+        savepoint.rollback()
+        db.commit() # Force commit session context to unlock workers instantly
+        err_msg = "Ingestion transaction aborted"
+        try:
+            if 'idx' in locals():
+                err_msg += f" at row {idx + 2}"
+        except:
+            pass
         return {
             "success": False,
-            "error": f"Ingestion transaction aborted at row {idx + 2}: {str(e)}. 100% data validity is required."
+            "error": f"{err_msg}: {str(e)}. 100% data validity is required."
         }
 
-    if records_processed == 0 and records_skipped == 0:
-        db.rollback()
-        return {"success": False, "error": "No valid student records were found to ingest."}
-
-    db.commit()
     return {
         "success": True,
         "layer": "LayerA",

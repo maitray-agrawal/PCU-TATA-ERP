@@ -283,7 +283,7 @@ def sync_pnpc_attendance(
     rows_updated = 0
     rows_skipped = 0
     affected_student_ids = set()
-    db.begin_nested()
+    savepoint = db.begin_nested()
 
     try:
         for idx, row in df.iterrows():
@@ -369,6 +369,7 @@ def sync_pnpc_attendance(
             upload_user=upload_user
         )
         db.add(history)
+        savepoint.commit()
         db.commit()
         return {
             "success": True, 
@@ -388,7 +389,8 @@ def sync_pnpc_attendance(
         }
 
     except Exception as e:
-        db.rollback()
+        savepoint.rollback()
+        db.commit() # Force commit session context to unlock workers instantly
         log_ingestion_error(db, filename, e)
         return {
             "success": False, 
@@ -409,7 +411,7 @@ def sync_pnpc_attendance(
 def log_ingestion_error(db: Session, filename: str, exception: Exception):
     import traceback
     try:
-        db.begin_nested()
+        savepoint = db.begin_nested()
         err_log = IngestionErrorLog(
             filename=filename,
             exception_type=type(exception).__name__,
@@ -418,5 +420,6 @@ def log_ingestion_error(db: Session, filename: str, exception: Exception):
             timestamp=datetime.now().isoformat()
         )
         db.add(err_log)
+        savepoint.commit()
         db.commit()
     except: pass

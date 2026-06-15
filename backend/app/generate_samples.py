@@ -47,7 +47,7 @@ def create_sample_layer_a_xlsx() -> io.BytesIO:
             "Nagpur City School", "Bangalore Boys School", "Hyderabad Girls Poly"
         ],
         "Aadhar Card Number": ["123456789012", "234567890123", "345678901234", "456789012345", "567890123456", "678901234567"],
-        "Pan Card Number": ["ABCDE1234F", "BCDEF2345G", "CDEFG3456H", "DEFGH4567I", "EFGHI5678J", "FGHIJ6789K"],
+        " Number": ["ABCDE1234F", "BCDEF2345G", "CDEFG3456H", "DEFGH4567I", "EFGHI5678J", "FGHIJ6789K"],
         "Bank Name": ["HDFC Bank", "SBI", "ICICI Bank", "HDFC Bank", "Axis Bank", "SBI"],
         "Bank Account No.": ["50100234129845", "11029384756", "002938471029", "50100345129876", "912010048291023", "33019283746"],
         "Bank Ifsc Code": ["HDFC0000104", "SBIN0001234", "ICIC0000029", "HDFC0000104", "UTIB0000056", "SBIN0004567"],
